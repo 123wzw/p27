@@ -1,0 +1,871 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>手势控制PPT演示</title>
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@3.11.0/dist/tf.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/handpose@0.1.0/dist/handpose.min.js"></script>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Microsoft YaHei', Arial, sans-serif;
+            background: linear-gradient(135deg, #1a1a2e 0%, #16213e 50%, #0f3460 100%);
+            min-height: 100vh;
+            overflow: hidden;
+        }
+
+        .container {
+            display: flex;
+            height: 100vh;
+            gap: 20px;
+            padding: 20px;
+        }
+
+        .ppt-container {
+            flex: 1;
+            background: white;
+            border-radius: 20px;
+            box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);
+            overflow: hidden;
+            position: relative;
+            cursor: none;
+        }
+
+        .laser-canvas {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+            z-index: 50;
+        }
+
+        .laser-pointer {
+            position: absolute;
+            width: 20px;
+            height: 20px;
+            border-radius: 50%;
+            background: radial-gradient(circle, rgba(255,0,0,0.9) 0%, rgba(255,0,0,0.5) 40%, transparent 70%);
+            pointer-events: none;
+            z-index: 100;
+            transform: translate(-50%, -50%);
+            display: none;
+            box-shadow: 0 0 20px rgba(255, 0, 0, 0.8), 0 0 40px rgba(255, 0, 0, 0.4);
+        }
+
+        .slide {
+            width: 100%;
+            height: 100%;
+            display: none;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            padding: 60px;
+            animation: fadeIn 0.5s ease;
+        }
+
+        .slide.active {
+            display: flex;
+        }
+
+        @keyframes fadeIn {
+            from {
+                opacity: 0;
+                transform: scale(0.95);
+            }
+            to {
+                opacity: 1;
+                transform: scale(1);
+            }
+        }
+
+        .slide h1 {
+            font-size: 3.5em;
+            color: #0f3460;
+            margin-bottom: 30px;
+            text-align: center;
+        }
+
+        .slide h2 {
+            font-size: 2.5em;
+            color: #16213e;
+            margin-bottom: 20px;
+        }
+
+        .slide p {
+            font-size: 1.5em;
+            color: #555;
+            line-height: 1.8;
+            text-align: center;
+            max-width: 80%;
+        }
+
+        .slide ul {
+            font-size: 1.3em;
+            color: #555;
+            line-height: 2;
+            list-style: none;
+            text-align: left;
+        }
+
+        .slide ul li::before {
+            content: "✦ ";
+            color: #0f3460;
+            font-weight: bold;
+        }
+
+        .slide-1 {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+        }
+
+        .slide-1 h1 {
+            color: white;
+            text-shadow: 2px 2px 4px rgba(0, 0, 0, 0.2);
+        }
+
+        .slide-1 p {
+            color: rgba(255, 255, 255, 0.9);
+        }
+
+        .slide-3 {
+            background: linear-gradient(135deg, #f093fb 0%, #f5576c 100%);
+        }
+
+        .slide-3 h1 {
+            color: white;
+        }
+
+        .slide-3 p {
+            color: rgba(255, 255, 255, 0.9);
+        }
+
+        .slide-5 {
+            background: linear-gradient(135deg, #4facfe 0%, #00f2fe 100%);
+        }
+
+        .slide-5 h1 {
+            color: white;
+        }
+
+        .side-panel {
+            width: 340px;
+            background: rgba(255, 255, 255, 0.1);
+            backdrop-filter: blur(10px);
+            border-radius: 20px;
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            display: flex;
+            flex-direction: column;
+            padding: 20px;
+            gap: 15px;
+        }
+
+        .camera-container {
+            position: relative;
+            width: 100%;
+            aspect-ratio: 4 / 3;
+            background: #000;
+            border-radius: 15px;
+            overflow: hidden;
+            border: 2px solid rgba(255, 255, 255, 0.3);
+        }
+
+        #video {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            transform: scaleX(-1);
+        }
+
+        #canvas {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+        }
+
+        .status-panel {
+            background: rgba(255, 255, 255, 0.1);
+            border-radius: 15px;
+            padding: 15px;
+        }
+
+        .status-title {
+            color: rgba(255, 255, 255, 0.7);
+            font-size: 0.9em;
+            margin-bottom: 10px;
+        }
+
+        .gesture-display {
+            font-size: 1.8em;
+            color: #4facfe;
+            text-align: center;
+            padding: 15px;
+            background: rgba(79, 172, 254, 0.2);
+            border-radius: 10px;
+            min-height: 60px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-weight: bold;
+        }
+
+        .gesture-display.detecting {
+            color: #f093fb;
+            background: rgba(240, 147, 251, 0.2);
+        }
+
+        .page-indicator {
+            color: white;
+            text-align: center;
+            font-size: 1.2em;
+            padding: 10px;
+        }
+
+        .controls {
+            display: flex;
+            gap: 10px;
+        }
+
+        .btn {
+            flex: 1;
+            padding: 12px;
+            border: none;
+            border-radius: 10px;
+            font-size: 1em;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            font-weight: bold;
+        }
+
+        .btn-prev {
+            background: rgba(255, 255, 255, 0.2);
+            color: white;
+        }
+
+        .btn-next {
+            background: #4facfe;
+            color: white;
+        }
+
+        .btn:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 5px 15px rgba(0, 0, 0, 0.3);
+        }
+
+        .btn-clear {
+            background: #ff6b6b;
+            color: white;
+        }
+
+        .instructions {
+            background: rgba(255, 255, 255, 0.1);
+            border-radius: 15px;
+            padding: 15px;
+            color: rgba(255, 255, 255, 0.8);
+            font-size: 0.9em;
+            line-height: 1.6;
+        }
+
+        .instructions h3 {
+            color: white;
+            margin-bottom: 10px;
+            font-size: 1em;
+        }
+
+        .gesture-icon {
+            display: inline-block;
+            width: 24px;
+            height: 24px;
+            margin-right: 5px;
+            vertical-align: middle;
+        }
+
+        .loading-overlay {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0, 0, 0, 0.8);
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            z-index: 100;
+            color: white;
+        }
+
+        .spinner {
+            width: 50px;
+            height: 50px;
+            border: 4px solid rgba(255, 255, 255, 0.3);
+            border-top-color: #4facfe;
+            border-radius: 50%;
+            animation: spin 1s linear infinite;
+            margin-bottom: 20px;
+        }
+
+        @keyframes spin {
+            to { transform: rotate(360deg); }
+        }
+
+        .hidden {
+            display: none !important;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="ppt-container" id="pptContainer">
+            <div class="loading-overlay" id="loadingOverlay">
+                <div class="spinner"></div>
+                <p>正在加载模型，请稍候...</p>
+            </div>
+
+            <canvas class="laser-canvas" id="laserCanvas"></canvas>
+            <div class="laser-pointer" id="laserPointer"></div>
+
+            <div class="slide slide-1 active" data-page="1">
+                <h1>🎯 手势控制PPT演示</h1>
+                <p>基于 TensorFlow.js 和 Handpose 的实时手势识别</p>
+            </div>
+
+            <div class="slide slide-2" data-page="2">
+                <h1>项目介绍</h1>
+                <h2>技术栈</h2>
+                <ul>
+                    <li>TensorFlow.js - 深度学习框架</li>
+                    <li>Handpose - 手部姿态识别模型</li>
+                    <li>WebGL - GPU加速计算</li>
+                    <li>WebRTC - 摄像头捕获</li>
+                </ul>
+            </div>
+
+            <div class="slide slide-3" data-page="3">
+                <h1>✋ 手势控制</h1>
+                <p>👈 左手向左挥动 → 上一页</p>
+                <p style="margin-top: 20px;">👉 右手向右挥动 → 下一页</p>
+            </div>
+
+            <div class="slide slide-4" data-page="4">
+                <h1>功能特点</h1>
+                <ul>
+                    <li>实时手势识别与跟踪</li>
+                    <li>左右手分别识别</li>
+                    <li>挥动方向判断</li>
+                    <li>防抖处理避免误触</li>
+                </ul>
+            </div>
+
+            <div class="slide slide-5" data-page="5">
+                <h1>🎉 感谢观看</h1>
+                <p>这是最后一页</p>
+            </div>
+        </div>
+
+        <div class="side-panel">
+            <div class="camera-container">
+                <video id="video" autoplay muted playsinline></video>
+                <canvas id="canvas"></canvas>
+            </div>
+
+            <div class="status-panel">
+                <div class="status-title">当前识别手势</div>
+                <div class="gesture-display" id="gestureDisplay">等待检测...</div>
+            </div>
+
+            <div class="page-indicator">
+                <span id="currentPage">1</span> / <span id="totalPages">5</span>
+            </div>
+
+            <div class="controls">
+                <button class="btn btn-prev" onclick="prevSlide()">上一页</button>
+                <button class="btn btn-next" onclick="nextSlide()">下一页</button>
+            </div>
+
+            <div class="controls">
+                <button class="btn btn-clear" onclick="clearLaser()" style="flex: 1;">清除笔迹</button>
+            </div>
+
+            <div class="instructions">
+                <h3>📖 使用说明</h3>
+                <p>• 👈 左手向左挥 → 上一页</p>
+                <p>• 👉 右手向右挥 → 下一页</p>
+                <p>• ☝️ 竖起食指 → 激光笔</p>
+                <p>• 请确保光线充足</p>
+                <p>• 手部在摄像头前清晰可见</p>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let model = null;
+        let video = null;
+        let canvas = null;
+        let ctx = null;
+        let currentPage = 1;
+        const totalPages = 5;
+
+        let leftHandPositions = [];
+        let rightHandPositions = [];
+        let isGestureInProgress = false;
+        const positionBufferSize = 15;
+        const swipeThreshold = 100;
+        const minConfidence = 0.85;
+        const requiredFrames = 10;
+
+        let leftSwipeFrames = 0;
+        let rightSwipeFrames = 0;
+
+        let laserCanvas = null;
+        let laserCtx = null;
+        let laserPointer = null;
+        let pptContainer = null;
+        let isLaserActive = false;
+        let lastLaserPoint = null;
+        let indexFingerFrames = 0;
+        const laserRequiredFrames = 5;
+
+        async function init() {
+            video = document.getElementById('video');
+            canvas = document.getElementById('canvas');
+            ctx = canvas.getContext('2d');
+
+            laserCanvas = document.getElementById('laserCanvas');
+            laserCtx = laserCanvas.getContext('2d');
+            laserPointer = document.getElementById('laserPointer');
+            pptContainer = document.getElementById('pptContainer');
+
+            resizeLaserCanvas();
+            window.addEventListener('resize', resizeLaserCanvas);
+
+            try {
+                model = await handpose.load();
+                console.log('Handpose 模型加载成功');
+
+                const stream = await navigator.mediaDevices.getUserMedia({
+                    video: { width: 320, height: 240, facingMode: 'user' }
+                });
+                video.srcObject = stream;
+
+                await new Promise((resolve) => {
+                    video.onloadedmetadata = () => {
+                        resolve(video);
+                    };
+                });
+
+                document.getElementById('loadingOverlay').classList.add('hidden');
+
+                video.play();
+                renderCanvas();
+                detectHands();
+            } catch (error) {
+                console.error('初始化失败:', error);
+                document.getElementById('loadingOverlay').innerHTML = 
+                    '<p style="color: #ff6b6b;">加载失败: ' + error.message + '</p>';
+            }
+        }
+
+        function resizeLaserCanvas() {
+            const rect = pptContainer.getBoundingClientRect();
+            laserCanvas.width = rect.width;
+            laserCanvas.height = rect.height;
+        }
+
+        function clearLaser() {
+            laserCtx.clearRect(0, 0, laserCanvas.width, laserCanvas.height);
+        }
+
+        function renderCanvas() {
+            if (video.readyState === 4) {
+                canvas.width = video.videoWidth;
+                canvas.height = video.videoHeight;
+            }
+            requestAnimationFrame(renderCanvas);
+        }
+
+        async function detectHands() {
+            if (!model || !video || video.readyState !== 4) {
+                requestAnimationFrame(detectHands);
+                return;
+            }
+
+            try {
+                const predictions = await model.estimateHands(video);
+
+                ctx.clearRect(0, 0, canvas.width, canvas.height);
+                ctx.save();
+                ctx.scale(-1, 1);
+                ctx.translate(-canvas.width, 0);
+
+                let leftHandDetected = false;
+                let rightHandDetected = false;
+                let indexFingerDetected = false;
+                let indexFingerTip = null;
+
+                for (const prediction of predictions) {
+                    if (!validateHandDetection(prediction)) {
+                        continue;
+                    }
+
+                    const landmarks = prediction.landmarks;
+                    const handSide = determineHandSide(landmarks);
+                    const isLeftHand = handSide === 'left';
+
+                    drawHand(landmarks, isLeftHand);
+
+                    const handCenter = calculateHandCenter(landmarks);
+
+                    if (isLeftHand) {
+                        leftHandDetected = true;
+                        addPosition(leftHandPositions, handCenter);
+                    } else {
+                        rightHandDetected = true;
+                        addPosition(rightHandPositions, handCenter);
+                    }
+
+                    if (isIndexFingerUp(landmarks)) {
+                        indexFingerDetected = true;
+                        indexFingerTip = landmarks[8];
+                    }
+                }
+
+                ctx.restore();
+
+                if (!leftHandDetected) {
+                    leftHandPositions = [];
+                    leftSwipeFrames = 0;
+                }
+                if (!rightHandDetected) {
+                    rightHandPositions = [];
+                    rightSwipeFrames = 0;
+                }
+
+                updateLaserPointer(indexFingerDetected, indexFingerTip);
+
+                detectSwipeGesture();
+
+            } catch (error) {
+                console.error('手势检测错误:', error);
+            }
+
+            requestAnimationFrame(detectHands);
+        }
+
+        function isIndexFingerUp(landmarks) {
+            const indexTip = landmarks[8];
+            const indexPip = landmarks[6];
+            const indexMcp = landmarks[5];
+            const middleTip = landmarks[12];
+            const ringTip = landmarks[16];
+            const pinkyTip = landmarks[20];
+            const wrist = landmarks[0];
+
+            const indexExtended = indexTip[1] < indexPip[1] && indexPip[1] < indexMcp[1];
+            
+            const middleFolded = middleTip[1] > wrist[1] - 30;
+            const ringFolded = ringTip[1] > wrist[1] - 30;
+            const pinkyFolded = pinkyTip[1] > wrist[1] - 30;
+
+            const otherFingersFolded = middleFolded && ringFolded && pinkyFolded;
+
+            const indexVertical = Math.abs(indexTip[0] - indexMcp[0]) < Math.abs(indexTip[1] - indexMcp[1]) * 0.5;
+
+            return indexExtended && otherFingersFolded && indexVertical;
+        }
+
+        function updateLaserPointer(isIndexDetected, fingerTip) {
+            if (isIndexDetected && fingerTip) {
+                indexFingerFrames++;
+                
+                if (indexFingerFrames >= laserRequiredFrames) {
+                    isLaserActive = true;
+                    
+                    const mirroredX = video.videoWidth - fingerTip[0];
+                    const scaleX = laserCanvas.width / video.videoWidth;
+                    const scaleY = laserCanvas.height / video.videoHeight;
+                    
+                    const screenX = mirroredX * scaleX;
+                    const screenY = fingerTip[1] * scaleY;
+                    
+                    laserPointer.style.display = 'block';
+                    laserPointer.style.left = screenX + 'px';
+                    laserPointer.style.top = screenY + 'px';
+                    
+                    if (lastLaserPoint) {
+                        laserCtx.beginPath();
+                        laserCtx.moveTo(lastLaserPoint.x, lastLaserPoint.y);
+                        laserCtx.lineTo(screenX, screenY);
+                        laserCtx.strokeStyle = 'rgba(255, 0, 0, 0.8)';
+                        laserCtx.lineWidth = 3;
+                        laserCtx.lineCap = 'round';
+                        laserCtx.lineJoin = 'round';
+                        laserCtx.stroke();
+                        
+                        laserCtx.beginPath();
+                        laserCtx.arc(screenX, screenY, 4, 0, 2 * Math.PI);
+                        laserCtx.fillStyle = 'rgba(255, 0, 0, 0.9)';
+                        laserCtx.fill();
+                    }
+                    
+                    lastLaserPoint = { x: screenX, y: screenY };
+                }
+            } else {
+                indexFingerFrames = Math.max(0, indexFingerFrames - 2);
+                
+                if (indexFingerFrames < laserRequiredFrames) {
+                    isLaserActive = false;
+                    laserPointer.style.display = 'none';
+                    lastLaserPoint = null;
+                }
+            }
+        }
+
+        function validateHandDetection(prediction) {
+            if (prediction.handInViewConfidence !== undefined) {
+                if (prediction.handInViewConfidence < minConfidence) {
+                    return false;
+                }
+            }
+
+            const landmarks = prediction.landmarks;
+            if (!landmarks || landmarks.length !== 21) {
+                return false;
+            }
+
+            const wrist = landmarks[0];
+            const middleTip = landmarks[12];
+            const handHeight = Math.abs(middleTip[1] - wrist[1]);
+            
+            if (handHeight < 30) {
+                return false;
+            }
+
+            let outOfFrame = 0;
+            for (const lm of landmarks) {
+                if (lm[0] < 0 || lm[0] > video.videoWidth || 
+                    lm[1] < 0 || lm[1] > video.videoHeight) {
+                    outOfFrame++;
+                }
+            }
+            if (outOfFrame > 5) {
+                return false;
+            }
+
+            return true;
+        }
+
+        function calculateHandCenter(landmarks) {
+            let sumX = 0, sumY = 0;
+            const keyPoints = [0, 5, 9, 13, 17];
+            
+            for (const idx of keyPoints) {
+                sumX += landmarks[idx][0];
+                sumY += landmarks[idx][1];
+            }
+            
+            return {
+                x: sumX / keyPoints.length,
+                y: sumY / keyPoints.length
+            };
+        }
+
+        function determineHandSide(landmarks) {
+            const thumbTip = landmarks[4];
+            const pinkyTip = landmarks[20];
+            const wrist = landmarks[0];
+
+            const crossProduct = (thumbTip[0] - wrist[0]) * (pinkyTip[1] - wrist[1]) -
+                                (thumbTip[1] - wrist[1]) * (pinkyTip[0] - wrist[0]);
+
+            return crossProduct > 0 ? 'right' : 'left';
+        }
+
+        function drawHand(landmarks, isLeftHand) {
+            const connections = [
+                [0, 1], [1, 2], [2, 3], [3, 4],
+                [0, 5], [5, 6], [6, 7], [7, 8],
+                [0, 9], [9, 10], [10, 11], [11, 12],
+                [0, 13], [13, 14], [14, 15], [15, 16],
+                [0, 17], [17, 18], [18, 19], [19, 20],
+                [5, 9], [9, 13], [13, 17]
+            ];
+
+            const color = isLeftHand ? '#f093fb' : '#4facfe';
+
+            ctx.strokeStyle = color;
+            ctx.lineWidth = 3;
+            ctx.beginPath();
+
+            for (const [start, end] of connections) {
+                ctx.moveTo(landmarks[start][0], landmarks[start][1]);
+                ctx.lineTo(landmarks[end][0], landmarks[end][1]);
+            }
+            ctx.stroke();
+
+            ctx.fillStyle = color;
+            for (const landmark of landmarks) {
+                ctx.beginPath();
+                ctx.arc(landmark[0], landmark[1], 5, 0, 2 * Math.PI);
+                ctx.fill();
+            }
+        }
+
+        function addPosition(buffer, position) {
+            buffer.push({ ...position, time: Date.now() });
+            if (buffer.length > positionBufferSize) {
+                buffer.shift();
+            }
+        }
+
+        function calculateMovement(positions) {
+            if (positions.length < 3) return null;
+
+            const recentPositions = positions.slice(-8);
+            
+            let totalDx = 0;
+            let totalDy = 0;
+            let validPairs = 0;
+
+            for (let i = 1; i < recentPositions.length; i++) {
+                const dx = recentPositions[i].x - recentPositions[i-1].x;
+                const dy = recentPositions[i].y - recentPositions[i-1].y;
+                
+                totalDx += dx;
+                totalDy += dy;
+                validPairs++;
+            }
+
+            if (validPairs === 0) return null;
+
+            return {
+                dx: totalDx / validPairs,
+                dy: totalDy / validPairs
+            };
+        }
+
+        function detectSwipeGesture() {
+            if (isGestureInProgress) return;
+
+            const leftMovement = calculateMovement(leftHandPositions);
+            if (leftMovement) {
+                const isLeftSwipe = leftMovement.dx > 8 && Math.abs(leftMovement.dy) < Math.abs(leftMovement.dx);
+                
+                if (isLeftSwipe) {
+                    leftSwipeFrames++;
+                } else {
+                    leftSwipeFrames = Math.max(0, leftSwipeFrames - 1);
+                }
+            } else {
+                leftSwipeFrames = Math.max(0, leftSwipeFrames - 2);
+            }
+
+            const rightMovement = calculateMovement(rightHandPositions);
+            if (rightMovement) {
+                const isRightSwipe = rightMovement.dx < -8 && Math.abs(rightMovement.dy) < Math.abs(rightMovement.dx);
+                
+                if (isRightSwipe) {
+                    rightSwipeFrames++;
+                } else {
+                    rightSwipeFrames = Math.max(0, rightSwipeFrames - 1);
+                }
+            } else {
+                rightSwipeFrames = Math.max(0, rightSwipeFrames - 2);
+            }
+
+            if (leftSwipeFrames >= requiredFrames) {
+                triggerGesture('👈 左手左挥 - 上一页', true);
+                leftSwipeFrames = 0;
+            }
+
+            if (rightSwipeFrames >= requiredFrames) {
+                triggerGesture('👉 右手右挥 - 下一页', false);
+                rightSwipeFrames = 0;
+            }
+
+            updateGestureStatus();
+        }
+
+        function updateGestureStatus() {
+            const display = document.getElementById('gestureDisplay');
+            if (isGestureInProgress) return;
+
+            if (isLaserActive) {
+                display.textContent = '☝️ 激光笔模式';
+                display.classList.add('detecting');
+            } else if (leftSwipeFrames > 0 && leftSwipeFrames >= rightSwipeFrames) {
+                const progress = Math.min(leftSwipeFrames / requiredFrames * 100, 100);
+                display.textContent = `👈 识别中 ${Math.round(progress)}%`;
+                display.classList.remove('detecting');
+            } else if (rightSwipeFrames > 0) {
+                const progress = Math.min(rightSwipeFrames / requiredFrames * 100, 100);
+                display.textContent = `👉 识别中 ${Math.round(progress)}%`;
+                display.classList.remove('detecting');
+            } else {
+                display.textContent = '等待检测...';
+                display.classList.remove('detecting');
+            }
+        }
+
+        function triggerGesture(gestureText, isPrev) {
+            if (isGestureInProgress) return;
+
+            isGestureInProgress = true;
+            const display = document.getElementById('gestureDisplay');
+            display.textContent = gestureText;
+            display.classList.add('detecting');
+
+            if (isPrev) {
+                prevSlide();
+            } else {
+                nextSlide();
+            }
+
+            leftHandPositions = [];
+            rightHandPositions = [];
+            leftSwipeFrames = 0;
+            rightSwipeFrames = 0;
+
+            setTimeout(() => {
+                isGestureInProgress = false;
+                display.classList.remove('detecting');
+                display.textContent = '等待检测...';
+            }, 1500);
+        }
+
+        function showPage(page) {
+            currentPage = page;
+            document.querySelectorAll('.slide').forEach((slide, index) => {
+                slide.classList.toggle('active', index === page - 1);
+            });
+            document.getElementById('currentPage').textContent = page;
+        }
+
+        function nextSlide() {
+            if (currentPage < totalPages) {
+                showPage(currentPage + 1);
+            } else {
+                showPage(1);
+            }
+        }
+
+        function prevSlide() {
+            if (currentPage > 1) {
+                showPage(currentPage - 1);
+            } else {
+                showPage(totalPages);
+            }
+        }
+
+        window.onload = init;
+    </script>
+</body>
+</html>
